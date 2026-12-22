@@ -12,7 +12,7 @@ Color? atlasFill(BuildContext context, Country c, Set<String> known) {
   if (!c.quiz) return null;
   if (known.contains(c.id)) return regionColor(c.region);
   final dark = Theme.of(context).brightness == Brightness.dark;
-  return Color.lerp(GlobePalette.of(context).land, regionColor(c.region), dark ? 0.2 : 0.26);
+  return Color.lerp(GlobePalette.of(context).land, regionColor(c.region), dark ? 0.38 : 0.32);
 }
 
 /// The Earth to explore, as a globe: spin it, tap a country to learn about it.

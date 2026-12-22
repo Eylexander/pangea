@@ -440,14 +440,15 @@ class _GlobePainter extends CustomPainter {
       }
       canvas.drawPath(area, fillPaint..color = color);
       canvas.drawPath(lines, border);
-      // Tiny countries: a dot, so they can be seen and tapped.
+      // Tiny countries: a dot, so they can be seen and tapped. Smaller on the whole globe, or Luxembourg's hides Belgium.
+      final dot = v.zoom < 1.6 ? 2.2 : 3.6;
       if (c.tiny && c.quiz) {
         final dl = c.lon * _rad - v.lam;
         final sp = math.sin(c.lat * _rad), cp = math.cos(c.lat * _rad);
         if (sinP0 * sp + cosP0 * cp * math.cos(dl) > 0.05) {
           final p = Offset(center.dx + r * cp * math.sin(dl), center.dy - r * (cosP0 * sp - sinP0 * cp * math.cos(dl)));
-          canvas.drawCircle(p, 3.6, fillPaint..color = color);
-          canvas.drawCircle(p, 3.6, border);
+          canvas.drawCircle(p, dot, fillPaint..color = color);
+          canvas.drawCircle(p, dot, border);
         }
       }
     }

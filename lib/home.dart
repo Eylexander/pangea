@@ -186,7 +186,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       onTap: () => _go(GuessPage(day: day)),
       child: done
           ? Text(target.flag, style: const TextStyle(fontSize: 56))
-          : SizedBox(width: 96, child: ShapeView(target, color: Colors.white)),
+          : ShapeView(target, color: Colors.white, alignment: Alignment.centerLeft),
     );
   }
 
@@ -291,6 +291,7 @@ class _Found extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 6, 20, 0),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Wrap(
             alignment: WrapAlignment.spaceBetween,

@@ -165,6 +165,13 @@ class _StampPainter extends CustomPainter {
     } else {
       canvas.drawPath(paper.shift(const Offset(0, 1.5)), Paint()..color = Colors.black.withValues(alpha: 0.14));
       canvas.drawPath(paper, Paint()..color = const Color(0xFFFDFDFB));
+      canvas.drawPath(
+        paper,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 0.8
+          ..color = Colors.black.withValues(alpha: 0.16),
+      );
       canvas.drawRect(print, Paint()..color = stamp.color);
     }
     final region = stamp.region;
@@ -230,10 +237,7 @@ class StampsPage extends StatelessWidget {
                                 style: TextStyle(fontSize: 12, height: 1.3, color: cs.onSurfaceVariant),
                               ),
                               if (!s.earned && s.goal > 1)
-                                Text(
-                                  '${s.count}/${s.goal}',
-                                  style: display(12.5, color: s.color, weight: FontWeight.w700),
-                                ),
+                                Text('${s.count}/${s.goal}', style: display(13, weight: FontWeight.w700)),
                             ],
                           ),
                         ),

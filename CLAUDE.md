@@ -9,13 +9,16 @@ one picked in Settings (`language`/`tr()` in `lib/world.dart`). Offline, no netw
 
 ## Toolchain
 
-Same as Sablier and LLLearner: Flutter 3.47.7 (`~/SDKs/flutter-3.47.7`), Android SDK in `%LOCALAPPDATA%/Android/Sdk`
-(AVD `Medium_Phone_API_36.0`), Android Studio's JDK:
+Same as Sablier and LLLearner: Flutter 3.47.7 (`~/SDKs/flutter-3.47.7`), Android SDK in `%LOCALAPPDATA%/Android/Sdk`.
+On one PC the JDK is Android Studio's (`$LOCALAPPDATA/Programs/Android Studio/jbr`, with the AVD
+`Medium_Phone_API_36.0`); on the other there's no Android Studio nor emulator: JDK in `~/SDKs/jdk-21`, everything set by
+`~/SDKs/env.sh`, and a Pixel 7 Pro over adb. `.secrets/` isn't there, so release APKs built there can't update the
+published app.
 
 ```sh
-export PATH=~/SDKs/flutter-3.47.7/bin:$LOCALAPPDATA/Android/Sdk/platform-tools:$PATH \
-  ANDROID_HOME=$LOCALAPPDATA/Android/Sdk JAVA_HOME="$LOCALAPPDATA/Programs/Android Studio/jbr"
-flutter analyze && flutter test                              # test/world_test.dart: geo math, search, borders, trips
+. ~/SDKs/env.sh                                              # or the same exports, by hand
+flutter analyze && flutter test                              # world: geo math; games, daily, home (sizes, text scale)
+flutter build apk --debug --target-platform android-arm64    # phone
 dart format -l 120 lib test                                  # 120-col lines
 flutter build apk --debug --target-platform android-x64      # emulator; package com.eylexander.pangea.debug
 flutter build apk --release --target-platform android-arm64  # ~19 MB
@@ -66,13 +69,17 @@ python tool/build_world.py <dir>                             # assets/world.json
 
 | File | Role |
 | --- | --- |
+| `home.dart` | Home: the globe (faces the continent picked, turns for the world), found countries, stamps, today's two games, the games list; refreshed at midnight and on resume; announces new stamps |
+| `question.dart` | `QuestionPrompt` and `OptionCard`, shared by Rush and the daily run |
+| `run.dart` | Daily run: `dailyRun(day)`, five questions from `Random(day * 7919 + 2027)`; page, resume, share text |
+| `stamps.dart` | `allStamps` (computed from the store), `StampView` (perforated stamp), the collection, `takeNewStamps` |
 | `world.dart` | `Country` (decoding, point-in-polygon with holes, distance to border, `view`, `level`, neighbors), `World` (load, search, `pool(region, difficulty)`, `distances`), `Region`, `Difficulty`, `EqualEarth` projection and its inverse, haversine/bearing, `tr()` |
 | `store.dart` | `Store` (SharedPreferences): settings (difficulty, theme, language), records per game, region and difficulty, "known" countries, misses per game (weights the picks), daily guesses and streak, road trip stats, `resetProgress` |
-| `map.dart` | `MapPalette`, `regionColor`, `WorldMap` (flat Equal Earth map: InteractiveViewer + painter, animated `focus` re-applied when the map is resized, zoom up to 300×, tap hit test with slack for tiny countries' dots, dot pins, dashed lines, pulse ring), `ShapeView` |
+| `map.dart` | `MapPalette`, `regionColor`, `WorldMap` (flat Equal Earth map for Close-up only: InteractiveViewer + painter, animated `focus` re-applied when the map is resized, zoom up to 300×), `ShapeView` |
 | `globe.dart` | `Globe`: 3D orthographic globe (drag with inertia, pinch, tap → country or `onTapPoint` → lon/lat, idle `spin`), `MapMark` pins and great-circle lines, `lookAt`/`frame` (countries and points) animated turns with a slight pull-back, `GlobePalette` |
 | `ui.dart` | Design tokens and widgets: `Mode` (icon, names, accent), `display()`, `panel()`, `floating()`, `tint()`, `fieldDecoration()`, `Bouncy`, `Shake`, `Confetti`, `Pill`, `ModeBadge`, `RegionPicker`, `Segmented`, `CountryCard`, `BigButton`, `IconSquare`, `Results`, `GameBar`, number formats |
-| `main.dart` | Theme (neutral surfaces, Plus Jakarta Sans; theme mode from Settings), home: daily hero card, difficulty, region chips, mode tiles, Road trip and Atlas cards |
-| `rush.dart` | Flags / Capitals / Shapes: 60 s, four choices from the same region, x1–x5 combo, −3 s per miss |
+| `main.dart` | Startup and theme (neutral surfaces, Plus Jakarta Sans; theme mode from Settings) |
+| `rush.dart` | Flags / Capitals / Shapes: 60 s, four choices from the same region, x1–x5 combo, −3 s per miss, live lead over the record game (`Pace`: score at each second; steady pace for records from before v1.4) |
 | `pin.dart` | Ten countries on a blank globe (region framed, or the world turned to a random longitude): 1000 points within 50 km, else `1000·e^(−km/800)` |
 | `guess.dart` | Mystery country (daily or free play): six guesses, km + arrow + warmth %, region hint after 3 misses, share text |
 | `route.dart` | Road trip: `Trip` (BFS distances, `detour`, `linked`, `shortest`, `pick`) and its page, on the globe |
@@ -87,6 +94,11 @@ python tool/build_world.py <dir>                             # assets/world.json
   with 6 / 4 / 3 spare guesses. A continent without land routes falls back to the world.
 - Records are stored per difficulty; Hard keeps the v1.0/v1.1 keys (`best.<mode>.<region>`) since those games
   played every country.
+- The daily run depends on the day only (Normal's pool, never the day's mystery country). Changing the pool, the
+  question order or the seed changes every run, like for the mystery. Answers count for the game they come from.
+- Stamps already earned at the first start of v1.4 aren't announced (`stamps.seen` missing); after a reset it's empty,
+  so they are.
+- Rows with a tap ripple go in `RowsPanel` (a Material): on a colored Container the ripple is hidden, and tests fail.
 - The daily country is the same for everyone and ignores difficulty: day 1 = 2026-01-01 (local date), countries with
   an area ≥ 2000 km² shuffled once with `Random(2026)`. Changing that pool or seed changes every future day.
 - Flags are emoji (Noto Color Emoji on Android): no flag assets. They're bitmaps, so keep them ≤ ~120 px.
@@ -103,7 +115,8 @@ python tool/build_world.py <dir>                             # assets/world.json
   Guiana) made France "span the Atlantic" and every frame with it too far out. Neighbors also skips neighbors more
   than 3000 km apart (France–Brazil).
 - The globe's scale comes from its width and the tallest height seen at that width: the keyboard (Neighbors, Road
-  trip) used to shrink it, which looked like zooming out on every answer.
+  trip) used to shrink it, which looked like zooming out on every answer. The painter must use that radius, not its
+  canvas size: v1.3.2 only fixed the touch math, so it kept shrinking until v1.4.0.
 - Close-up starts at 18% of the country's size (closer, the simplified outlines are straight lines) and keeps the
   border point in view until the last step (moving to the center early showed only the country's color).
 
@@ -111,12 +124,13 @@ python tool/build_world.py <dir>                             # assets/world.json
 
 - Font: Plus Jakarta Sans, static weights 400–800 (`assets/fonts/`, OFL). Titles and numbers go through `display()`:
   ExtraBold, tight negative tracking, tabular figures. No display/cartoon font.
-- Surfaces are neutral (theme in `main.dart`): cards are `surfaceContainerLowest` with a hairline `outlineVariant`
+- The globe is the one bold thing on Home; today's two games are blocks of their color, the rest is a quiet list.
+- Surfaces are neutral with a hint of the sea (theme in `main.dart`): cards are `surfaceContainerLowest` with a hairline `outlineVariant`
   border (`panel()`). No colored shadows or glows anywhere; only cards floating over a map get a soft neutral shadow
   (`floating()`).
 - Each game has one accent (`Mode.color`), used for its icon badge, tinted tile (`tint()`), timer, buttons and
   silhouettes. `BigButton` picks dark or white text from its color's brightness (the ink button is light in dark
-  mode). No gradients except the daily hero card's soft corner light. Icons are Material rounded icons; emoji are
+  mode). No gradients. No all-caps labels. Icons are Material rounded icons; emoji are
   only flags (and the share text).
 - Flat maps (`MapPalette`, Close-up only): white/slate land on a soft ocean, hairline borders, no graticule.
   Color means something: the answer (green), the pin (accent dot with a white ring).
@@ -125,11 +139,11 @@ python tool/build_world.py <dir>                             # assets/world.json
   named appears, and the globe turns to frame them. Users found the framing too far away: Neighbors frames the
   country with its whole neighborhood (named or not) plus only the **latest** wrong guess; Road trip frames both
   ends, stops on a shortest way or one step off, plus the latest stop (`minReach: 0.2`). A far-off wrong answer
-  pulls the globe back once, not for the rest of the round. The Atlas shows every country, found ones in their continent's color; the home card's globe spins on its
-  own. Its ticker only runs while spinning or gliding, so an idle screen stays idle.
+  pulls the globe back once, not for the rest of the round. The Atlas and Home show every country in its continent's color, pale until found (`atlasFill`); Home's globe
+  spins on its own (not with reduced motion). Its ticker only runs while spinning or gliding, so an idle screen stays idle.
 - Answers: outlined option cards that turn into a green or red tint with a matching border and icon.
 
-## Status (2026-10-25)
+## Status (2026-12-22)
 
 v1.0.0 (versionCode 1), v1.1.0 (2) and v1.2.0 (3) are released and listed in the F-Droid repo.
 
@@ -147,6 +161,12 @@ fixed and checked on the emulator (Pin it on the globe with the great-circle lin
 v1.3.2 (user feedback): Neighbors looked zoomed out on each answer (the keyboard shrank the globe), Close-up's
 borders too coarse and its middle steps all inside the country. Fixed, analyze and tests pass; not checked on the
 emulator.
+
+v1.4.0 (not released yet, branch `globe-home`): Home around the globe, daily run, stamps, race your best, and the fixes
+listed in `docs/superpowers/specs/2026-12-22-globe-home-design.md`. Checked on a Pixel 7 Pro (debug, dark, French): Home,
+Neighbors with the keyboard (the country keeps its exact size), a whole daily run, picking a continent. Light mode,
+stamps, the Atlas and the race line only as rendered by the tests' engine on the PC. Not checked: smoothness in a release build,
+a new stamp and midnight on a phone.
 
 ## Emulator gotcha
 

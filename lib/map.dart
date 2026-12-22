@@ -221,21 +221,25 @@ Path shapePath(Country c) => _shapes.putIfAbsent(c.id, () {
 
 /// A country's silhouette, flat.
 class ShapeView extends StatelessWidget {
-  const ShapeView(this.country, {super.key, required this.color});
+  const ShapeView(this.country, {super.key, required this.color, this.alignment = Alignment.center});
 
   final Country country;
   final Color color;
+
+  /// Where the shape sits when the box is wider or taller.
+  final Alignment alignment;
 
   @override
   Widget build(BuildContext context) =>
-      CustomPaint(painter: _ShapePainter(country, color), child: const SizedBox.expand());
+      CustomPaint(painter: _ShapePainter(country, color, alignment), child: const SizedBox.expand());
 }
 
 class _ShapePainter extends CustomPainter {
-  _ShapePainter(this.country, this.color);
+  _ShapePainter(this.country, this.color, this.alignment);
 
   final Country country;
   final Color color;
+  final Alignment alignment;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -243,13 +247,14 @@ class _ShapePainter extends CustomPainter {
     final b = src.getBounds();
     if (b.width == 0 && b.height == 0) return;
     final s = math.min(size.width / math.max(b.width, 1e-6), size.height / math.max(b.height, 1e-6)) * 0.9;
+    final at = alignment.inscribe(b.size * s, Offset.zero & size).center;
     final m = Matrix4.identity()
-      ..translateByDouble(size.width / 2, size.height / 2, 0, 1)
+      ..translateByDouble(at.dx, at.dy, 0, 1)
       ..scaleByDouble(s, s, 1, 1)
       ..translateByDouble(-b.center.dx, -b.center.dy, 0, 1);
     canvas.drawPath(src.transform(m.storage), Paint()..color = color);
   }
 
   @override
-  bool shouldRepaint(_ShapePainter old) => old.country != country || old.color != color;
+  bool shouldRepaint(_ShapePainter old) => old.country != country || old.color != color || old.alignment != alignment;
 }
