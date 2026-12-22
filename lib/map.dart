@@ -39,15 +39,6 @@ Color regionColor(Region? r) => switch (r) {
   null => const Color(0xFF8A8FA3),
 };
 
-/// A pin or a line drawn over the map (lon/lat).
-class MapMark {
-  const MapMark.pin(this.lon, this.lat, this.color) : toLon = null, toLat = null;
-  const MapMark.line(this.lon, this.lat, double this.toLon, double this.toLat, this.color);
-  final double lon, lat;
-  final double? toLon, toLat;
-  final Color color;
-}
-
 /// Maps projected coordinates (EqualEarth) onto the widget, letterboxed.
 class _Frame {
   _Frame(this.size) : k = math.min(size.width / EqualEarth.world.width, size.height / EqualEarth.world.height) {
@@ -79,46 +70,22 @@ Path countryPath(Country c) => _paths.putIfAbsent(c.id, () {
   return path;
 });
 
+/// The flat map. Only looked at and moved around: countries are tapped on the [Globe].
 class WorldMap extends StatefulWidget {
-  const WorldMap({
-    super.key,
-    this.fill,
-    this.onTap,
-    this.marks = const [],
-    this.pulse,
-    this.pulseColor,
-    this.view,
-    this.padding = EdgeInsets.zero,
-    this.dots = true,
-  });
+  const WorldMap({super.key, this.fill, this.view});
 
   /// Color of each map unit; null uses the plain land color.
   final Color? Function(Country c)? fill;
 
-  /// Tap position, and the country under it (with some slack for dots of tiny countries).
-  final void Function(double lon, double lat, Country? hit)? onTap;
-  final List<MapMark> marks;
-
-  /// A country to circle with a pulsing ring (so Malta shows up on a world map).
-  final Country? pulse;
-  final Color? pulseColor;
-
   /// First view (lon/lat box); the whole world when null.
   final Rect? view;
-
-  /// Parts of the widget covered by overlays, kept out of [focus].
-  final EdgeInsets padding;
-
-  /// Rings around tiny countries, so they can be found and tapped; clutter on a small preview.
-  final bool dots;
 
   @override
   State<WorldMap> createState() => WorldMapState();
 }
 
-class WorldMapState extends State<WorldMap> with TickerProviderStateMixin {
+class WorldMapState extends State<WorldMap> with SingleTickerProviderStateMixin {
   final _transform = TransformationController();
-  late final _pulse = AnimationController(vsync: this, duration: const Duration(milliseconds: 1600));
   late final _move = AnimationController(vsync: this, duration: const Duration(milliseconds: 750));
   Animation<Matrix4>? _moveTween;
   _Frame? _frame;
@@ -130,21 +97,11 @@ class WorldMapState extends State<WorldMap> with TickerProviderStateMixin {
   void initState() {
     super.initState();
     _move.addListener(() => _transform.value = _moveTween!.value);
-    _syncPulse();
   }
-
-  @override
-  void didUpdateWidget(WorldMap oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    _syncPulse();
-  }
-
-  void _syncPulse() => widget.pulse == null ? _pulse.stop() : _pulse.repeat();
 
   @override
   void dispose() {
     _transform.dispose();
-    _pulse.dispose();
     _move.dispose();
     super.dispose();
   }
@@ -153,15 +110,14 @@ class WorldMapState extends State<WorldMap> with TickerProviderStateMixin {
   void focus(Rect lonLat, {bool animate = true}) {
     _focused = lonLat;
     final frame = _frame;
-    final size = frame?.size ?? Size.zero, pad = widget.padding;
-    final area = pad.deflateRect(Offset.zero & size);
+    final area = Offset.zero & (frame?.size ?? Size.zero);
     // Squeezed to nothing (keyboard up): wait for a real size, see build().
     if (frame == null || area.width < 40 || area.height < 40) return;
     final r = frame.rectToLocal(EqualEarth.rect(lonLat));
     final s = math.min(area.width / math.max(r.width, 1), area.height / math.max(r.height, 1)).clamp(1.0, 300.0);
     var tx = area.center.dx - s * r.center.dx, ty = area.center.dy - s * r.center.dy;
-    tx = tx.clamp(size.width - s * size.width - pad.right, pad.left);
-    ty = ty.clamp(size.height - s * size.height - pad.bottom, pad.top);
+    tx = tx.clamp(area.width - s * area.width, 0);
+    ty = ty.clamp(area.height - s * area.height, 0);
     final target = Matrix4.identity()
       ..translateByDouble(tx, ty, 0, 1)
       ..scaleByDouble(s, s, 1, 1);
@@ -175,26 +131,6 @@ class WorldMapState extends State<WorldMap> with TickerProviderStateMixin {
       end: target,
     ).animate(CurvedAnimation(parent: _move, curve: Curves.easeInOutCubic));
     _move.forward(from: 0);
-  }
-
-  Country? _hit(double lon, double lat, Offset local) {
-    final world = World.instance;
-    for (final c in world.countries) {
-      if (c.contains(lon, lat)) return c;
-    }
-    // Nothing under the finger: the nearest dot of a tiny country within reach.
-    final zoom = _transform.value.getMaxScaleOnAxis();
-    Country? best;
-    var bestD = 26.0;
-    for (final c in world.countries.where((c) => c.tiny)) {
-      final d = (_frame!.toLocal(EqualEarth.project(c.lon, c.lat)) - local).distance * zoom;
-      if (d < bestD) (best, bestD) = (c, d);
-    }
-    if (best != null) return best;
-    for (final c in world.units) {
-      if (!c.quiz && c.contains(lon, lat)) return c;
-    }
-    return null;
   }
 
   @override
@@ -217,28 +153,7 @@ class WorldMapState extends State<WorldMap> with TickerProviderStateMixin {
             transformationController: _transform,
             maxScale: 300, // Close-up starts very close
             boundaryMargin: const EdgeInsets.all(120),
-            child: GestureDetector(
-              onTapUp: widget.onTap == null
-                  ? null
-                  : (d) {
-                      final (lon, lat) = EqualEarth.unproject(_frame!.fromLocal(d.localPosition));
-                      widget.onTap!(lon, lat, _hit(lon, lat, d.localPosition));
-                    },
-              child: CustomPaint(
-                size: box.biggest,
-                painter: _MapPainter(
-                  frame: _frame!,
-                  transform: _transform,
-                  pulse: _pulse,
-                  palette: palette,
-                  fill: widget.fill,
-                  marks: widget.marks,
-                  pulseCountry: widget.pulse,
-                  pulseColor: widget.pulseColor ?? palette.ink,
-                  dots: widget.dots,
-                ),
-              ),
-            ),
+            child: CustomPaint(size: box.biggest, painter: _MapPainter(_frame!, _transform, palette, widget.fill)),
           ),
         );
       },
@@ -247,27 +162,12 @@ class WorldMapState extends State<WorldMap> with TickerProviderStateMixin {
 }
 
 class _MapPainter extends CustomPainter {
-  _MapPainter({
-    required this.frame,
-    required this.transform,
-    required this.pulse,
-    required this.palette,
-    required this.fill,
-    required this.marks,
-    required this.pulseCountry,
-    required this.pulseColor,
-    required this.dots,
-  }) : super(repaint: Listenable.merge([transform, pulse]));
+  _MapPainter(this.frame, this.transform, this.palette, this.fill) : super(repaint: transform);
 
   final _Frame frame;
   final TransformationController transform;
-  final Animation<double> pulse;
   final MapPalette palette;
   final Color? Function(Country c)? fill;
-  final List<MapMark> marks;
-  final Country? pulseCountry;
-  final Color pulseColor;
-  final bool dots;
 
   Color _colorOf(Country c) => fill?.call(c) ?? (c.quiz ? palette.land : palette.territory);
 
@@ -294,75 +194,11 @@ class _MapPainter extends CustomPainter {
       canvas.drawPath(path, paint..color = _colorOf(c));
       canvas.drawPath(path, border);
     }
-    // Tiny countries get a dot that stays the same size on screen.
-    final ring = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = px
-      ..color = palette.border;
-    for (final c in world.countries.where((c) => dots && c.tiny)) {
-      final p = EqualEarth.project(c.lon, c.lat);
-      canvas.drawCircle(p, 3.4 * px, paint..color = _colorOf(c));
-      canvas.drawCircle(p, 3.4 * px, ring);
-    }
-
-    final target = pulseCountry;
-    if (target != null) {
-      final p = EqualEarth.project(target.lon, target.lat);
-      final t = Curves.easeOut.transform(pulse.value);
-      canvas.drawCircle(
-        p,
-        (8 + 30 * t) * px,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 2 * px
-          ..color = pulseColor.withValues(alpha: (1 - t) * 0.9),
-      );
-    }
-
-    for (final m in marks) {
-      final a = EqualEarth.project(m.lon, m.lat);
-      if (m.toLon != null) {
-        _dashed(canvas, a, EqualEarth.project(m.toLon!, m.toLat!), px, m.color);
-      } else {
-        _pin(canvas, a, px, m.color);
-      }
-    }
     canvas.restore();
   }
 
-  void _dashed(Canvas canvas, Offset a, Offset b, double px, Color color) {
-    final paint = Paint()
-      ..strokeWidth = 2 * px
-      ..strokeCap = StrokeCap.round
-      ..color = color.withValues(alpha: 0.75);
-    final len = (b - a).distance, dash = 6 * px;
-    if (len == 0) return;
-    final dir = (b - a) / len;
-    for (var d = 0.0; d < len; d += dash * 2) {
-      canvas.drawLine(a + dir * d, a + dir * math.min(d + dash, len), paint);
-    }
-  }
-
-  /// A dot marker: white ring, colored core, a tight shadow to lift it off the map.
-  void _pin(Canvas canvas, Offset p, double px, Color color) {
-    canvas.drawCircle(
-      p.translate(0, px),
-      10 * px,
-      Paint()
-        ..color = Colors.black.withValues(alpha: 0.22)
-        ..maskFilter = MaskFilter.blur(BlurStyle.normal, 2 * px),
-    );
-    canvas.drawCircle(p, 10 * px, Paint()..color = Colors.white);
-    canvas.drawCircle(p, 6.5 * px, Paint()..color = color);
-  }
-
   @override
-  bool shouldRepaint(_MapPainter old) =>
-      old.fill != fill ||
-      old.marks != marks ||
-      old.palette != palette ||
-      old.pulseCountry != pulseCountry ||
-      old.frame.size != frame.size;
+  bool shouldRepaint(_MapPainter old) => old.fill != fill || old.palette != palette || old.frame.size != frame.size;
 }
 
 final _shapes = <String, Path>{};

@@ -4,7 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import 'map.dart';
+import 'question.dart';
 import 'store.dart';
 import 'ui.dart';
 import 'world.dart';
@@ -17,10 +17,10 @@ class RushPage extends StatefulWidget {
   final Region? region;
 
   @override
-  State<RushPage> createState() => _RushPageState();
+  State<RushPage> createState() => RushPageState();
 }
 
-class _RushPageState extends State<RushPage> with SingleTickerProviderStateMixin {
+class RushPageState extends State<RushPage> with SingleTickerProviderStateMixin {
   static const seconds = 60, penalty = 3;
   late final _clock = AnimationController(
     vsync: this,
@@ -32,12 +32,16 @@ class _RushPageState extends State<RushPage> with SingleTickerProviderStateMixin
   final _recent = <String>[];
   final _mistakes = <Country>[];
 
-  late Country _target;
-  late List<Country> _options;
+  late Country target;
+  late List<Country> options;
   Country? _picked;
   var _score = 0, _right = 0, _combo = 0, _shake = 0;
   var _over = false, _record = false;
   Timer? _next;
+
+  /// The score at each second of this game, kept if it's a record, and of the best game so far.
+  final _trace = List.filled(seconds + 1, 0);
+  late Pace? _best;
 
   Mode get mode => widget.mode;
   int get _multiplier => math.min(5, 1 + _combo ~/ 3);
@@ -53,46 +57,50 @@ class _RushPageState extends State<RushPage> with SingleTickerProviderStateMixin
   }
 
   void _start() {
+    _next?.cancel(); // a miss that ended the last game was about to ask another question
     _score = _right = _combo = 0;
     _over = _record = false;
     _mistakes.clear();
+    _trace.fillRange(0, _trace.length, 0);
+    _best = Store.instance.pace(mode.name, widget.region, _difficulty);
     _ask();
     _clock.forward(from: 0);
   }
 
   void _ask() {
     _picked = null;
-    _target = Store.instance.pick(mode.name, _pool, _rnd, recent: _recent);
-    _recent.add(_target.id);
+    target = Store.instance.pick(mode.name, _pool, _rnd, recent: _recent);
+    _recent.add(target.id);
     if (_recent.length > math.min(15, _pool.length ~/ 2)) _recent.removeAt(0);
     // Wrong options from the same region when possible: Niger vs Nigeria teaches more than Niger vs Japan.
-    final near = World.instance.pool(_target.region, _difficulty).where((c) => c != _target).toList()..shuffle(_rnd);
-    final far = World.instance.countries.where((c) => c != _target).toList()..shuffle(_rnd);
-    final options = <Country>[_target];
+    final near = World.instance.pool(target.region, _difficulty).where((c) => c != target).toList()..shuffle(_rnd);
+    final far = World.instance.countries.where((c) => c != target).toList()..shuffle(_rnd);
+    final options = <Country>[target];
     for (final c in [...near, ...far]) {
       if (options.length == 4) break;
       if (mode == Mode.shapes && !c.hasShape) continue;
       if (options.any((o) => o == c || (mode == Mode.capitals && o.capital == c.capital))) continue;
       options.add(c);
     }
-    _options = options..shuffle(_rnd);
+    this.options = options..shuffle(_rnd);
   }
 
-  void _answer(Country c) {
+  void answer(Country c) {
     if (_picked != null || _over) return;
-    final right = c == _target;
-    Store.instance.record(mode.name, _target, right);
+    final right = c == target;
+    Store.instance.record(mode.name, target, right);
     setState(() {
       _picked = c;
       if (right) {
         _right++;
         _score += 100 * _multiplier;
+        _trace.fillRange((_clock.value * seconds).ceil(), _trace.length, _score);
         _combo++;
         HapticFeedback.lightImpact();
       } else {
         _combo = 0;
         _shake++;
-        if (!_mistakes.contains(_target)) _mistakes.add(_target);
+        if (!_mistakes.contains(target)) _mistakes.add(target);
         // Setting the value stops the clock; forward() resumes it for the time left.
         _clock.value = math.min(1, _clock.value + penalty / seconds);
         if (_clock.value < 1) _clock.forward();
@@ -109,7 +117,7 @@ class _RushPageState extends State<RushPage> with SingleTickerProviderStateMixin
     _next?.cancel();
     setState(() {
       _over = true;
-      _record = Store.instance.submit(mode.name, widget.region, _difficulty, _score);
+      _record = Store.instance.submit(mode.name, widget.region, _difficulty, _score, trace: _trace);
     });
     HapticFeedback.mediumImpact();
   }
@@ -168,7 +176,15 @@ class _RushPageState extends State<RushPage> with SingleTickerProviderStateMixin
         children: [
           AnimatedBuilder(
             animation: _clock,
-            builder: (context, _) => _TimeBar(1 - _clock.value, color: mode.color),
+            builder: (context, _) => Column(
+              children: [
+                _TimeBar(1 - _clock.value, color: mode.color),
+                if (_best case final best?) ...[
+                  const SizedBox(height: 6),
+                  _Race(_score - best.at((_clock.value * seconds).floor())),
+                ],
+              ],
+            ),
           ),
           const SizedBox(height: 16),
           Expanded(
@@ -184,69 +200,28 @@ class _RushPageState extends State<RushPage> with SingleTickerProviderStateMixin
                   ),
                 ),
                 child: Container(
-                  key: ValueKey(_target.id + _recent.length.toString()),
+                  key: ValueKey(target.id + _recent.length.toString()),
                   width: double.infinity,
                   decoration: panel(context, radius: 28),
                   padding: const EdgeInsets.all(24),
-                  child: _prompt(context),
+                  child: QuestionPrompt(mode, target),
                 ),
               ),
             ),
           ),
           const SizedBox(height: 14),
-          for (final o in _options)
+          for (final o in options)
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
-              child: _Option(
+              child: OptionCard(
                 label: mode == Mode.capitals ? o.capital : o.name,
-                state: _picked == null
-                    ? _OptionState.idle
-                    : o == _target
-                    ? _OptionState.right
-                    : o == _picked
-                    ? _OptionState.wrong
-                    : _OptionState.dim,
-                onTap: () => _answer(o),
+                state: OptionState.of(o, picked: _picked, answer: target),
+                onTap: () => answer(o),
               ),
             ),
         ],
       ),
     );
-  }
-
-  Widget _prompt(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    switch (mode) {
-      case Mode.flags:
-        // Emoji flags are bitmaps: past ~120 they only get blurrier.
-        return Center(
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text(_target.flag, style: const TextStyle(fontSize: 116)),
-          ),
-        );
-      case Mode.shapes:
-        return Padding(
-          padding: const EdgeInsets.all(8),
-          child: ShapeView(_target, color: mode.color),
-        );
-      default:
-        return Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Text(
-              tr('Capital of', 'Capitale de'),
-              style: TextStyle(color: cs.onSurfaceVariant, fontSize: 14, fontWeight: FontWeight.w600),
-            ),
-            const SizedBox(height: 14),
-            Flexible(
-              child: FittedBox(child: Text(_target.flag, style: const TextStyle(fontSize: 64))),
-            ),
-            const SizedBox(height: 12),
-            Text(_target.name, textAlign: TextAlign.center, style: display(30)),
-          ],
-        );
-    }
   }
 }
 
@@ -285,6 +260,35 @@ class _ScoreBadge extends StatelessWidget {
   );
 }
 
+/// How far ahead of the record game this one is, at the same second.
+class _Race extends StatelessWidget {
+  const _Race(this.lead);
+  final int lead;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final n = fmtInt(lead.abs());
+    final (icon, color, text) = lead > 0
+        ? (Icons.arrow_drop_up_rounded, good, tr('$n ahead of your best', '$n d\'avance sur ton record'))
+        : lead < 0
+        ? (Icons.arrow_drop_down_rounded, cs.onSurfaceVariant, tr('$n behind your best', '$n de retard sur ton record'))
+        : (Icons.drag_handle_rounded, cs.onSurfaceVariant, tr('Level with your best', 'À égalité avec ton record'));
+    return Row(
+      children: [
+        Icon(icon, size: 20, color: color),
+        const SizedBox(width: 2),
+        Expanded(
+          child: Text(
+            text,
+            style: display(13, color: color, weight: FontWeight.w700),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 /// Time left: a thin bar in the game's color, red for the last quarter, and the seconds.
 class _TimeBar extends StatelessWidget {
   const _TimeBar(this.left, {required this.color});
@@ -312,63 +316,12 @@ class _TimeBar extends StatelessWidget {
         SizedBox(
           width: 34,
           child: Text(
-            '${(left * _RushPageState.seconds).ceil()}s',
+            '${(left * RushPageState.seconds).ceil()}s',
             textAlign: TextAlign.end,
             style: display(14, color: left < 0.25 ? bad : cs.onSurfaceVariant, weight: FontWeight.w700),
           ),
         ),
       ],
-    );
-  }
-}
-
-enum _OptionState { idle, right, wrong, dim }
-
-class _Option extends StatelessWidget {
-  const _Option({required this.label, required this.state, required this.onTap});
-  final String label;
-  final _OptionState state;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final (bg, border, fg, icon) = switch (state) {
-      _OptionState.right => (tint(context, good, 0.14), good, good, Icons.check_circle_rounded),
-      _OptionState.wrong => (tint(context, bad, 0.14), bad, bad, Icons.cancel_rounded),
-      _ => (cs.surfaceContainerLowest, cs.outlineVariant, cs.onSurface, null),
-    };
-    return Bouncy(
-      onTap: state == _OptionState.idle ? onTap : null,
-      child: AnimatedOpacity(
-        opacity: state == _OptionState.dim ? 0.45 : 1,
-        duration: const Duration(milliseconds: 180),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
-          constraints: const BoxConstraints(minHeight: 56),
-          width: double.infinity,
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-          decoration: BoxDecoration(
-            color: bg,
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: border, width: icon == null ? 1 : 1.5),
-          ),
-          alignment: Alignment.center,
-          child: Row(
-            children: [
-              const SizedBox(width: 24),
-              Expanded(
-                child: Text(
-                  label,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w700, color: fg),
-                ),
-              ),
-              SizedBox(width: 24, child: icon == null ? null : Icon(icon, color: fg, size: 22)),
-            ],
-          ),
-        ),
-      ),
     );
   }
 }

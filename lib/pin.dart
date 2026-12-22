@@ -60,7 +60,8 @@ class _PinPageState extends State<PinPage> {
     _pin = null;
     _revealed = false;
     _target = Store.instance.pick(Mode.pin.name, _pool, _rnd, recent: _done.map((r) => r.c.id));
-    _home();
+    // After the frame: following the results page, the globe is only built then.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _home());
   }
 
   void _confirm() {

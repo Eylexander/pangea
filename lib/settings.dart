@@ -12,7 +12,8 @@ const _repo = 'https://eylexander.github.io/fdroid/repo';
 class SettingsPage extends StatelessWidget {
   const SettingsPage({super.key});
 
-  static const _channel = MethodChannel('pangea/app');
+  // Asked once: asking in build made the version blink at every settings change.
+  static final _version = const MethodChannel('pangea/app').invokeMethod<String>('version');
 
   @override
   Widget build(BuildContext context) {
@@ -103,7 +104,7 @@ class SettingsPage extends StatelessWidget {
               ]),
               _Section(tr('About', 'À propos'), [
                 FutureBuilder(
-                  future: _channel.invokeMethod<String>('version'),
+                  future: _version,
                   builder: (context, v) => _Row(
                     Icons.info_outline_rounded,
                     'Pangea ${v.data ?? ''}',
@@ -206,27 +207,11 @@ class _Section extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.only(left: 4, bottom: 8),
             child: Text(
-              title.toUpperCase(),
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 1.2,
-                color: cs.onSurfaceVariant,
-              ),
+              title,
+              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: cs.onSurfaceVariant),
             ),
           ),
-          Container(
-            decoration: panel(context),
-            clipBehavior: Clip.antiAlias,
-            child: Column(
-              children: [
-                for (final (i, c) in children.indexed) ...[
-                  if (i > 0) Divider(height: 1, indent: 16, endIndent: 16, color: cs.outlineVariant),
-                  c,
-                ],
-              ],
-            ),
-          ),
+          RowsPanel(children),
         ],
       ),
     );

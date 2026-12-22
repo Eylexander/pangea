@@ -6,6 +6,17 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'world.dart';
 
+/// A record game: its score, and the score at each second when it's known (records from before v1.4 have none).
+class Pace {
+  const Pace(this.score, this.trace);
+  final int score;
+  final List<int>? trace;
+
+  /// The score [second] seconds in; without a trace, as if it had gone up steadily.
+  int at(int second) =>
+      trace == null ? (score * second / 60 / 100).floor() * 100 : trace![second.clamp(0, trace!.length - 1)];
+}
+
 /// Everything the game remembers, in SharedPreferences.
 class Store extends ChangeNotifier {
   Store(this._p) : _misses = Map<String, int>.from(jsonDecode(_p.getString('misses') ?? '{}'));
@@ -55,10 +66,23 @@ class Store extends ChangeNotifier {
 
   int best(String mode, Region? r, [Difficulty? d]) => _p.getInt(_bestKey(mode, r, d ?? difficulty)) ?? 0;
 
-  /// Saves a score; true when it beats the record.
-  bool submit(String mode, Region? r, Difficulty d, int score) {
+  /// The best in [mode] whatever the region and difficulty.
+  int bestEver(String mode) =>
+      _p.getKeys().where((k) => k.startsWith('best.$mode.')).fold(0, (m, k) => math.max(m, _p.getInt(k) ?? 0));
+
+  /// How the record game went, to race against it; null without a record.
+  Pace? pace(String mode, Region? r, Difficulty d) {
+    final score = best(mode, r, d);
+    if (score == 0) return null;
+    final trace = _p.getString('pace.${_bestKey(mode, r, d)}');
+    return Pace(score, trace == null ? null : List<int>.from(jsonDecode(trace)));
+  }
+
+  /// Saves a score; true when it beats the record. [trace]: the score at each second, for the timed games.
+  bool submit(String mode, Region? r, Difficulty d, int score, {List<int>? trace}) {
     if (score <= best(mode, r, d)) return false;
     _p.setInt(_bestKey(mode, r, d), score);
+    if (trace != null) _p.setString('pace.${_bestKey(mode, r, d)}', jsonEncode(trace));
     notifyListeners();
     return true;
   }
@@ -78,8 +102,13 @@ class Store extends ChangeNotifier {
       if (!const {'difficulty', 'theme', 'language', 'region'}.contains(k)) await _p.remove(k);
     }
     _misses.clear();
+    stampsSeen = {};
     notifyListeners();
   }
+
+  /// Stamps already shown (ids); null before the first start with stamps.
+  Set<String>? get stampsSeen => _p.getStringList('stamps.seen')?.toSet();
+  set stampsSeen(Set<String>? ids) => _p.setStringList('stamps.seen', [...?ids]);
 
   /// Countries answered right at least once, in any game.
   Set<String> get known => (_p.getStringList('known') ?? const []).toSet();
@@ -147,6 +176,23 @@ class Store extends ChangeNotifier {
     }
     notifyListeners();
   }
+
+  // Daily run.
+
+  /// Answers given so far on [day] (country ids).
+  List<String> runPicks(int day) {
+    final j = jsonDecode(_p.getString('run') ?? '{}') as Map;
+    return j['day'] == day ? List<String>.from(j['picks']) : [];
+  }
+
+  /// [right]: how many were right, once the run is finished.
+  void saveRun(int day, List<String> picks, {int? right}) {
+    _p.setString('run', jsonEncode({'day': day, 'picks': picks}));
+    if (right == picks.length) _p.setInt('run.perfect', runsPerfect + 1);
+    notifyListeners();
+  }
+
+  int get runsPerfect => _p.getInt('run.perfect') ?? 0;
 
   int get dailyPlayed => _p.getInt('daily.played') ?? 0;
   int get dailyWon => _p.getInt('daily.won') ?? 0;

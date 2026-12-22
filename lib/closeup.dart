@@ -197,7 +197,6 @@ class _CloseupPageState extends State<CloseupPage> {
                   child: WorldMap(
                     key: _map,
                     view: _steps.first,
-                    dots: false,
                     fill: (c) => c == _target ? (answered ? (_picked == _target ? good : bad) : accent) : null,
                   ),
                 ),

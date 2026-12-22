@@ -43,6 +43,12 @@ String shareText(int? day, List<Country> guesses, Country target) {
   return lines.join('\n');
 }
 
+/// A mystery country for free play, at the chosen difficulty, never [last] again.
+Country freePlay(Difficulty d, math.Random rnd, {String? last}) {
+  final pool = World.instance.pool(null, d).where((c) => c.hasShape).toList();
+  return Store.instance.pick('guess', pool, rnd, recent: [?last]);
+}
+
 /// Guess the country from its outline in six tries. [day] is the daily challenge; null is free play.
 class GuessPage extends StatefulWidget {
   const GuessPage({super.key, this.day});
@@ -53,8 +59,6 @@ class GuessPage extends StatefulWidget {
 }
 
 class _GuessPageState extends State<GuessPage> {
-  final _input = TextEditingController();
-  final _focus = FocusNode();
   final _scroll = ScrollController();
   late Country _target;
   late List<Country> _guesses;
@@ -66,28 +70,24 @@ class _GuessPageState extends State<GuessPage> {
   @override
   void initState() {
     super.initState();
-    _input.addListener(() => setState(() {}));
     final day = widget.day;
     if (day != null) {
       _target = Store.dailyCountry(day);
       _guesses = [for (final id in Store.instance.dailyGuesses(day)) World.instance.byId[id]!];
     } else {
-      _newGame();
+      _target = freePlay(Store.instance.difficulty, math.Random());
+      _guesses = [];
     }
   }
 
   void _newGame() {
-    final pool = World.instance.countries.where((c) => c.hasShape).toList();
-    _target = Store.instance.pick('guess', pool, math.Random());
+    _target = freePlay(Store.instance.difficulty, math.Random(), last: _target.id);
     _guesses = [];
     _celebrate = false;
-    _input.clear();
   }
 
   @override
   void dispose() {
-    _input.dispose();
-    _focus.dispose();
     _scroll.dispose();
     super.dispose();
   }
@@ -98,12 +98,11 @@ class _GuessPageState extends State<GuessPage> {
       setState(() => _shake++);
       return;
     }
-    _input.clear();
     setState(() => _guesses.add(c));
     final day = widget.day;
     if (_over) {
       Store.instance.record('guess', _target, _won);
-      _focus.unfocus();
+      FocusScope.of(context).unfocus();
       _celebrate = _won;
       HapticFeedback.heavyImpact();
     } else {
@@ -124,15 +123,10 @@ class _GuessPageState extends State<GuessPage> {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
     final day = widget.day;
-    final query = _input.text;
-    final suggestions = _over
-        ? const <Country>[]
-        : World.instance.search(query, limit: 12).where((c) => !_guesses.contains(c)).take(5).toList();
     final misses = _guesses.where((g) => g != _target).length;
     final typing = !_over && MediaQuery.viewInsetsOf(context).bottom > 0; // keyboard up
-    const accent = Color(0xFFE5438A);
+    final accent = Mode.daily.color;
 
     return Scaffold(
       body: SafeArea(
@@ -142,7 +136,9 @@ class _GuessPageState extends State<GuessPage> {
               children: [
                 GameBar(
                   title: day == null ? tr('Free play', 'Partie libre') : Mode.daily.title,
-                  subtitle: day == null ? Mode.daily.title : '${tr('Daily', 'Du jour')} · #$day',
+                  subtitle: day == null
+                      ? '${Mode.daily.title} · ${Store.instance.difficulty.label}'
+                      : '${tr('Daily', 'Du jour')} · #$day',
                   trailing: day == null
                       ? null
                       : Pill('${Store.instance.streak}', icon: Icons.local_fire_department_rounded),
@@ -192,63 +188,15 @@ class _GuessPageState extends State<GuessPage> {
                     ],
                   ),
                 ),
-                if (suggestions.isNotEmpty)
-                  SizedBox(
-                    height: 46,
-                    child: ListView(
-                      scrollDirection: Axis.horizontal,
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      children: [
-                        for (final c in suggestions)
-                          Padding(
-                            padding: const EdgeInsets.only(right: 6),
-                            child: Bouncy(
-                              onTap: () => _submit(c),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 14),
-                                alignment: Alignment.center,
-                                decoration: c == suggestions.first
-                                    ? BoxDecoration(color: accent, borderRadius: BorderRadius.circular(99))
-                                    : panel(context, radius: 99),
-                                child: Text(
-                                  '${c.flag}  ${c.name}',
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.w700,
-                                    fontSize: 14.5,
-                                    color: c == suggestions.first ? Colors.white : cs.onSurface,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
                 if (!_over)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 6, 16, 12),
-                    child: TextField(
-                      controller: _input,
-                      focusNode: _focus,
-                      autocorrect: false,
-                      enableSuggestions: false,
-                      textCapitalization: TextCapitalization.words,
-                      textInputAction: TextInputAction.done,
-                      onSubmitted: (_) {
-                        if (suggestions.isNotEmpty) _submit(suggestions.first);
-                        _focus.requestFocus();
-                      },
-                      style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w600),
-                      decoration: fieldDecoration(
-                        context,
-                        tr(
-                          'Guess ${_guesses.length + 1} of $maxGuesses: a country',
-                          'Essai ${_guesses.length + 1} sur $maxGuesses : un pays',
-                        ),
-                        Icons.search_rounded,
-                        accent: accent,
-                      ),
+                  CountryInput(
+                    onPick: _submit,
+                    accent: accent,
+                    hint: tr(
+                      'Guess ${_guesses.length + 1} of $maxGuesses: a country',
+                      'Essai ${_guesses.length + 1} sur $maxGuesses : un pays',
                     ),
+                    exclude: _guesses.toSet(),
                   ),
               ],
             ),
@@ -319,12 +267,7 @@ class _GuessPageState extends State<GuessPage> {
                     tr('Share', 'Partager'),
                     icon: Icons.ios_share_rounded,
                     color: Mode.daily.color,
-                    onTap: () {
-                      Clipboard.setData(ClipboardData(text: shareText(day, _guesses, _target)));
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text(tr('Copied, paste it anywhere', 'Copié, colle-le où tu veux'))),
-                      );
-                    },
+                    onTap: () => copyResult(context, shareText(day, _guesses, _target)),
                   ),
                 ),
                 const SizedBox(width: 10),

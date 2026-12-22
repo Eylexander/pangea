@@ -241,6 +241,10 @@ const _accents = {
 String normalize(String s) =>
     s.toLowerCase().split('').map((ch) => _accents[ch] ?? ch).join().replaceAll(RegExp(r'[^a-z0-9]'), '');
 
+/// Alphabetical, accents aside: Égypte goes with the E's.
+List<Country> byName(Iterable<Country> countries) =>
+    countries.toList()..sort((a, b) => normalize(a.name).compareTo(normalize(b.name)));
+
 double _rad(double d) => d * math.pi / 180;
 
 double haversineKm(double lat1, double lon1, double lat2, double lon2) {

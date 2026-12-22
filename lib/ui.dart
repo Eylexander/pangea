@@ -69,6 +69,14 @@ enum Mode {
     'Six essais, chaud ou froid',
     Color(0xFFE5438A),
   ),
+  run(
+    Icons.bolt_rounded,
+    'Daily run',
+    'Tour du jour',
+    'Five quick questions',
+    'Cinq questions rapides',
+    Color(0xFF9C4DCC),
+  ),
   atlas(
     Icons.public_rounded,
     'Atlas',
@@ -154,7 +162,22 @@ String fmtPopulation(int n) {
   return fmtInt(n);
 }
 
+String fmtArea(int km2) => km2 < 1 ? '< 1 km²' : '${fmtInt(km2)} km²';
+
 String fmtKm(double km) => '${fmtInt(km.round())} km';
+
+/// Time left before the next daily games: "5 h 03".
+String untilTomorrow() {
+  final now = DateTime.now(), left = DateTime(now.year, now.month, now.day + 1).difference(now);
+  return '${left.inHours} h ${'${left.inMinutes % 60}'.padLeft(2, '0')}';
+}
+
+/// Copies a result to share it, and says so.
+void copyResult(BuildContext context, String text) {
+  Clipboard.setData(ClipboardData(text: text));
+  ScaffoldMessenger.of(context)
+      .showSnackBar(SnackBar(content: Text(tr('Copied, paste it anywhere', 'Copié, colle-le où tu veux'))));
+}
 
 /// Shrinks a little while pressed.
 class Bouncy extends StatefulWidget {
@@ -170,22 +193,25 @@ class _BouncyState extends State<Bouncy> {
   var _down = false;
 
   @override
-  Widget build(BuildContext context) => GestureDetector(
-    behavior: HitTestBehavior.opaque,
-    onTapDown: widget.onTap == null ? null : (_) => setState(() => _down = true),
-    onTapCancel: () => setState(() => _down = false),
-    onTapUp: (_) => setState(() => _down = false),
-    onTap: widget.onTap == null
-        ? null
-        : () {
-            HapticFeedback.selectionClick();
-            widget.onTap!();
-          },
-    child: AnimatedScale(
-      scale: _down ? 0.97 : 1,
-      duration: const Duration(milliseconds: 120),
-      curve: Curves.easeOut,
-      child: widget.child,
+  Widget build(BuildContext context) => Semantics(
+    button: widget.onTap != null,
+    child: GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTapDown: widget.onTap == null ? null : (_) => setState(() => _down = true),
+      onTapCancel: () => setState(() => _down = false),
+      onTapUp: (_) => setState(() => _down = false),
+      onTap: widget.onTap == null
+          ? null
+          : () {
+              HapticFeedback.selectionClick();
+              widget.onTap!();
+            },
+      child: AnimatedScale(
+        scale: _down ? 0.97 : 1,
+        duration: const Duration(milliseconds: 120),
+        curve: Curves.easeOut,
+        child: widget.child,
+      ),
     ),
   );
 }
@@ -254,12 +280,14 @@ class _ConfettiState extends State<Confetti> with SingleTickerProviderStateMixin
   }
 
   @override
-  Widget build(BuildContext context) => IgnorePointer(
-    child: AnimatedBuilder(
-      animation: _c,
-      builder: (context, _) => CustomPaint(size: Size.infinite, painter: _ConfettiPainter(_bits, _c.value)),
-    ),
-  );
+  Widget build(BuildContext context) => MediaQuery.disableAnimationsOf(context)
+      ? const SizedBox.shrink()
+      : IgnorePointer(
+          child: AnimatedBuilder(
+            animation: _c,
+            builder: (context, _) => CustomPaint(size: Size.infinite, painter: _ConfettiPainter(_bits, _c.value)),
+          ),
+        );
 }
 
 class _ConfettiPainter extends CustomPainter {
@@ -470,11 +498,7 @@ class CountryCard extends StatelessWidget {
                 children: [
                   fact(Icons.groups_rounded, tr('Population', 'Population'), fmtPopulation(c.population)),
                   const SizedBox(width: 10),
-                  fact(
-                    Icons.straighten_rounded,
-                    tr('Area', 'Superficie'),
-                    c.area < 1 ? '< 1 km²' : '${fmtInt(c.area)} km²',
-                  ),
+                  fact(Icons.straighten_rounded, tr('Area', 'Superficie'), fmtArea(c.area)),
                 ],
               ),
             ] else
@@ -507,7 +531,7 @@ class BigButton extends StatelessWidget {
     // Text that contrasts with the button, whatever its color: a light button (the "ink" one in dark mode) gets dark
     // text.
     final light = ThemeData.estimateBrightnessForColor(color) == Brightness.light;
-    final fg = !on ? cs.onSurfaceVariant : (light ? const Color(0xFF15131D) : Colors.white);
+    final fg = !on ? cs.onSurfaceVariant : (light ? const Color(0xFF10202E) : Colors.white);
     return Bouncy(
       onTap: onTap,
       child: AnimatedContainer(
@@ -528,6 +552,34 @@ class BigButton extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// Rows on one card, with hairlines between them. The Material is there for the rows' tap ripples: painted under the
+/// card's color, they would be hidden.
+class RowsPanel extends StatelessWidget {
+  const RowsPanel(this.children, {super.key});
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Material(
+      color: cs.surfaceContainerLowest,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(22),
+        side: BorderSide(color: cs.outlineVariant),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        children: [
+          for (final (i, c) in children.indexed) ...[
+            if (i > 0) Divider(height: 1, indent: 16, endIndent: 16, color: cs.outlineVariant),
+            c,
+          ],
+        ],
       ),
     );
   }
@@ -628,24 +680,16 @@ class Results extends StatelessWidget {
               const SizedBox(height: 28),
               Text(tr('To review', 'À revoir'), style: display(20)),
               const SizedBox(height: 10),
-              Container(
-                decoration: panel(context),
-                clipBehavior: Clip.antiAlias,
-                child: Column(
-                  children: [
-                    for (final (i, c) in mistakes.indexed) ...[
-                      if (i > 0) Divider(height: 1, color: cs.outlineVariant),
-                      ListTile(
-                        onTap: () => showCountry(context, c),
-                        leading: Text(c.flag, style: const TextStyle(fontSize: 28)),
-                        title: Text(c.name, style: const TextStyle(fontWeight: FontWeight.w700)),
-                        subtitle: Text('${tr('Capital: ', 'Capitale : ')}${c.capital}'),
-                        trailing: Icon(Icons.chevron_right_rounded, color: cs.onSurfaceVariant),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
+              RowsPanel([
+                for (final c in mistakes)
+                  ListTile(
+                    onTap: () => showCountry(context, c),
+                    leading: Text(c.flag, style: const TextStyle(fontSize: 28)),
+                    title: Text(c.name, style: const TextStyle(fontWeight: FontWeight.w700)),
+                    subtitle: Text('${tr('Capital: ', 'Capitale : ')}${c.capital}'),
+                    trailing: Icon(Icons.chevron_right_rounded, color: cs.onSurfaceVariant),
+                  ),
+              ]),
             ],
           ],
         ),

@@ -3,7 +3,6 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
-import 'map.dart';
 import 'world.dart';
 
 /// Colors of the globe: a softly shaded sea, plain land, hairline borders.
@@ -27,6 +26,15 @@ class GlobePalette {
   );
 
   static GlobePalette of(BuildContext context) => Theme.of(context).brightness == Brightness.dark ? dark : light;
+}
+
+/// A pin or a line drawn over the globe (lon/lat).
+class MapMark {
+  const MapMark.pin(this.lon, this.lat, this.color) : toLon = null, toLat = null;
+  const MapMark.line(this.lon, this.lat, double this.toLon, double this.toLat, this.color);
+  final double lon, lat;
+  final double? toLon, toLat;
+  final Color color;
 }
 
 const _rad = math.pi / 180;
@@ -93,7 +101,7 @@ class Globe extends StatefulWidget {
   final void Function(double lon, double lat)? onTapPoint;
   final List<MapMark> marks;
 
-  /// Idle rotation in degrees per second (the home card's globe turns on its own).
+  /// Idle rotation in degrees per second (Home's globe turns on its own).
   final double spin;
   final bool interactive;
 
@@ -117,11 +125,20 @@ class GlobeState extends State<Globe> with TickerProviderStateMixin {
   Size _size = Size.zero;
   var _fullHeight = 0.0;
 
+  /// Where the globe looks (lon, lat in degrees).
+  (double, double) get facing => ((_view.value.lam / _rad + 540) % 360 - 180, _view.value.phi / _rad);
+
   double get _radiusAt1 => math.min(_size.width, _fullHeight) / 2 * 0.92;
 
   @override
   void initState() {
     super.initState();
+    _wake();
+  }
+
+  @override
+  void didUpdateWidget(Globe oldWidget) {
+    super.didUpdateWidget(oldWidget);
     _wake();
   }
 
@@ -268,6 +285,8 @@ class GlobeState extends State<Globe> with TickerProviderStateMixin {
       final d = (q - p).distance;
       if (d < bestD) (best, bestD) = (c, d);
     }
+    // Last, the territories (Greenland): not played, but the Atlas has a card for them.
+    best ??= world.units.where((c) => !c.quiz && c.contains(lon, lat)).firstOrNull;
     widget.onTap?.call(best);
   }
 
@@ -291,7 +310,7 @@ class GlobeState extends State<Globe> with TickerProviderStateMixin {
         final paint = ClipRect(
           child: CustomPaint(
             size: box.biggest,
-            painter: _GlobePainter(_view, palette, widget.fill, widget.showAll, widget.marks),
+            painter: _GlobePainter(_view, _radiusAt1, palette, widget.fill, widget.showAll, widget.marks),
           ),
         );
         if (!widget.interactive) return paint;
@@ -323,9 +342,12 @@ class GlobeState extends State<Globe> with TickerProviderStateMixin {
 }
 
 class _GlobePainter extends CustomPainter {
-  _GlobePainter(this.view, this.palette, this.fill, this.showAll, this.marks) : super(repaint: view);
+  _GlobePainter(this.view, this.radius, this.palette, this.fill, this.showAll, this.marks) : super(repaint: view);
 
   final ValueNotifier<_View> view;
+
+  /// The globe's radius at zoom 1. Not from the canvas: the keyboard squeezes it.
+  final double radius;
   final GlobePalette palette;
   final Color? Function(Country c)? fill;
   final bool showAll;
@@ -339,7 +361,7 @@ class _GlobePainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final v = view.value;
     final center = size.center(Offset.zero);
-    final r = math.min(size.width, size.height) / 2 * 0.92 * v.zoom;
+    final r = radius * v.zoom;
     final sinP0 = math.sin(v.phi), cosP0 = math.cos(v.phi);
     // Fewer points when the globe is small on screen.
     final step = r < 160 ? 4 : (r < 420 ? 2 : 1);
@@ -531,5 +553,10 @@ class _GlobePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_GlobePainter old) =>
-      old.palette != palette || old.fill != fill || old.showAll != showAll || old.view != view || old.marks != marks;
+      old.radius != radius ||
+      old.palette != palette ||
+      old.fill != fill ||
+      old.showAll != showAll ||
+      old.view != view ||
+      old.marks != marks;
 }

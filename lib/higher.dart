@@ -9,12 +9,13 @@ import 'store.dart';
 import 'ui.dart';
 import 'world.dart';
 
-enum _Stat {
+/// What the two countries are compared on.
+enum Stat {
   population,
   area;
 
   int of(Country c) => this == population ? c.population : c.area;
-  String format(Country c) => this == population ? fmtPopulation(c.population) : '${fmtInt(c.area)} km²';
+  String format(Country c) => this == population ? fmtPopulation(c.population) : fmtArea(c.area);
   String get title => this == population ? tr('Population', 'Population') : tr('Area', 'Superficie');
   String get label => this == population ? tr('people', 'habitants') : tr('area', 'de superficie');
   String get more => this == population ? tr('More people', 'Plus peuplé') : tr('Bigger', 'Plus grand');
@@ -23,6 +24,23 @@ enum _Stat {
 
   /// Each question type has its own color, so a switch from one to the other can't be missed.
   Color get color => this == population ? Mode.higher.color : const Color(0xFF0B9DB8);
+}
+
+/// The next country to compare with [a], added to [seen]. Never a near tie (within 15 %): those are coin flips, not
+/// knowledge. Once nothing new fits, every country can come back, or a small continent would end up alternating
+/// between the same two.
+Country challenger(List<Country> pool, List<Country> seen, Country a, Stat stat, math.Random rnd) {
+  bool clear(Country c) => c != a && (math.log(stat.of(c) / stat.of(a))).abs() > math.log(1.15);
+  var options = pool.where((c) => !seen.contains(c) && clear(c)).toList();
+  if (options.isEmpty) {
+    seen
+      ..clear()
+      ..add(a);
+    options = pool.where(clear).toList();
+  }
+  final b = options[rnd.nextInt(options.length)];
+  seen.add(b);
+  return b;
 }
 
 /// Higher or lower: is the next country more populous (or bigger) than this one? One mistake ends the streak.
@@ -41,7 +59,7 @@ class _HigherPageState extends State<HigherPage> {
   final _seen = <Country>[];
 
   late Country _a, _b;
-  late _Stat _stat;
+  late Stat _stat;
   var _streak = 0;
   bool? _right;
   var _over = false, _record = false;
@@ -61,13 +79,9 @@ class _HigherPageState extends State<HigherPage> {
     super.dispose();
   }
 
-  /// A new challenger, never a near tie (within 15 %): those are coin flips, not knowledge.
   void _deal() {
-    _stat = _Stat.values[_rnd.nextInt(2)];
-    final fresh = _pool.where((c) => !_seen.contains(c)).toList()..shuffle(_rnd);
-    bool clear(Country c) => (math.log(_stat.of(c) / _stat.of(_a))).abs() > math.log(1.15);
-    _b = fresh.firstWhere(clear, orElse: () => fresh.isNotEmpty ? fresh.first : _pool.firstWhere((c) => c != _a));
-    _seen.add(_b);
+    _stat = Stat.values[_rnd.nextInt(2)];
+    _b = challenger(_pool, _seen, _a, _stat, _rnd);
     _right = null;
   }
 
@@ -152,17 +166,17 @@ class _HigherPageState extends State<HigherPage> {
                                       children: [
                                         Icon(_stat.icon, size: 20, color: _stat.color),
                                         const SizedBox(width: 8),
-                                        Text(_stat.title.toUpperCase(), style: display(15, color: _stat.color)),
+                                        Text(_stat.title, style: display(15, color: _stat.color)),
                                       ],
                                     ),
                                   ),
                                   const SizedBox(height: 6),
                                   Text(
                                     tr(
-                                      _stat == _Stat.population
+                                      _stat == Stat.population
                                           ? 'Does ${_b.name} have more or fewer people?'
                                           : 'Is ${_b.name} bigger or smaller?',
-                                      _stat == _Stat.population
+                                      _stat == Stat.population
                                           ? '${_b.name} : plus ou moins peuplé ?'
                                           : '${_b.name} : plus grand ou plus petit ?',
                                     ),
@@ -212,7 +226,7 @@ class _HigherPageState extends State<HigherPage> {
 class _Card extends StatelessWidget {
   const _Card(this.c, this.stat, {required this.revealed, this.right, this.versus});
   final Country c;
-  final _Stat stat;
+  final Stat stat;
   final bool revealed;
   final bool? right;
   final Country? versus;
@@ -269,6 +283,6 @@ class _Card extends StatelessWidget {
     );
   }
 
-  static String _partial(_Stat stat, Country c, double t) =>
-      stat == _Stat.population ? fmtPopulation((c.population * t).round()) : '${fmtInt((c.area * t).round())} km²';
+  static String _partial(Stat stat, Country c, double t) =>
+      stat == Stat.population ? fmtPopulation((c.population * t).round()) : fmtArea((c.area * t).round());
 }

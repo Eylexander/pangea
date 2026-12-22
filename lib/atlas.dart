@@ -2,12 +2,18 @@ import 'package:flutter/material.dart';
 
 import 'globe.dart';
 import 'map.dart';
+import 'stamps.dart';
 import 'store.dart';
 import 'ui.dart';
 import 'world.dart';
 
-/// Countries found in any game take their continent's color; the others stay plain land.
-Color? foundFill(Country c, Set<String> known) => known.contains(c.id) ? regionColor(c.region) : null;
+/// Every country wears its continent's color: pale until it's found, full once it is. Null for territories.
+Color? atlasFill(BuildContext context, Country c, Set<String> known) {
+  if (!c.quiz) return null;
+  if (known.contains(c.id)) return regionColor(c.region);
+  final dark = Theme.of(context).brightness == Brightness.dark;
+  return Color.lerp(GlobePalette.of(context).land, regionColor(c.region), dark ? 0.2 : 0.26);
+}
 
 /// The Earth to explore, as a globe: spin it, tap a country to learn about it.
 class AtlasPage extends StatefulWidget {
@@ -64,11 +70,22 @@ class _AtlasPageState extends State<AtlasPage> {
             GameBar(
               title: Mode.atlas.title,
               subtitle: tr('$found of ${pool.length} countries found', '$found pays trouvés sur ${pool.length}'),
-              trailing: IconSquare(
-                Icons.search_rounded,
-                size: 44,
-                tooltip: tr('Find a country', 'Chercher un pays'),
-                onTap: _search,
+              trailing: Row(
+                children: [
+                  IconSquare(
+                    Icons.collections_bookmark_rounded,
+                    size: 44,
+                    tooltip: tr('Stamps', 'Timbres'),
+                    onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const StampsPage())),
+                  ),
+                  const SizedBox(width: 8),
+                  IconSquare(
+                    Icons.search_rounded,
+                    size: 44,
+                    tooltip: tr('Find a country', 'Chercher un pays'),
+                    onTap: _search,
+                  ),
+                ],
               ),
             ),
             Padding(
@@ -94,7 +111,7 @@ class _AtlasPageState extends State<AtlasPage> {
               child: Globe(
                 key: _globe,
                 look: const (10, 25),
-                fill: (c) => c == _selected ? palette.ink : foundFill(c, known),
+                fill: (c) => c == _selected ? palette.ink : atlasFill(context, c, known),
                 onTap: (c) {
                   if (c != null) _open(c);
                 },
@@ -147,9 +164,7 @@ class _SearchSheetState extends State<_SearchSheet> {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final known = Store.instance.known;
-    final hits = _query.isEmpty
-        ? (World.instance.countries.toList()..sort((a, b) => a.name.compareTo(b.name)))
-        : World.instance.search(_query, limit: 30);
+    final hits = _query.isEmpty ? byName(World.instance.countries) : World.instance.search(_query, limit: 30);
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: SizedBox(
