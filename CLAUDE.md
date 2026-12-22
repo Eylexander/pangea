@@ -34,7 +34,7 @@ python tool/build_world.py <dir>                             # assets/world.json
   person, no emoji headers or "What's Changed" lists. The shared workflow generates notes; replace them right after
   with `gh release edit vX.Y.Z -R Eylexander/pangea --notes-file …`. The F-Droid listing also keeps a changelog per
   version, same tone (`../fdroid/metadata/com.eylexander.pangea/<locale>/changelogs/<versionCode>.txt`, versionCode
-  = the release run's number: v1.0.0 = 1, v1.1.0 = 2, v1.2.0 = 3, v1.3.0 = 4, v1.3.1 = 5, v1.3.2 = 7: rebuilt once, 6 is gone), but F-Droid clients don't show them for this
+  = the release run's number: v1.0.0 = 1, v1.1.0 = 2, v1.2.0 = 3, v1.3.0 = 4, v1.3.1 = 5, v1.3.2 = 7: rebuilt once, 6 is gone, v1.4.0 = 8), but F-Droid clients don't show them for this
   repo; see `../fdroid/CLAUDE.md`.
 - Keep `version:` in pubspec.yaml in step with the tag (CI overrides it, but debug builds show it in Settings).
 - Release key: `.secrets/` (git-ignored), the shared key, SHA-256 `db171ead…`. CI gets it from the
@@ -162,7 +162,7 @@ v1.3.2 (user feedback): Neighbors looked zoomed out on each answer (the keyboard
 borders too coarse and its middle steps all inside the country. Fixed, analyze and tests pass; not checked on the
 emulator.
 
-v1.4.0 (not released yet, branch `globe-home`): Home around the globe, daily run, stamps, race your best, and the fixes
+v1.4.0: Home around the globe, daily run, stamps, race your best, and the fixes
 listed in `docs/superpowers/specs/2026-12-22-globe-home-design.md`. Checked on a Pixel 7 Pro (debug, dark, French): Home,
 Neighbors with the keyboard (the country keeps its exact size), a whole daily run, picking a continent. Light mode,
 stamps, the Atlas and the race line only as rendered by the tests' engine on the PC. Not checked: smoothness in a release build,
